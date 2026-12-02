@@ -28,7 +28,8 @@ import { AD_CATEGORIES, adPins, adsLayerOn, setAdsLayer, type AdPin } from "@/li
 import { Layers, LocateFixed, Rocket } from "lucide-react";
 import { layerOfPlace, useLayers, type LayerKey } from "@/lib/hdar/map-layers";
 import { LayerRow, VenueLegend } from "./map-layer-row";
-import { PetitMotControls, PetitMotsLayer } from "./petit-mot";
+import { dropPetitMotDraft, PetitMotButton, PetitMotDraft, PetitMotSheets, PetitMotsLayer } from "./petit-mot";
+import { usePetitMot } from "@/lib/hdar/petit-mot";
 import { Link } from "@tanstack/react-router";
 import { Safe } from "./safe";
 import { BoostNudge } from "./boost-nudge";
@@ -377,8 +378,13 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
   const scale = 2 ** (zoom - z);
   const cx = worldX(view.lng, z) * scale;
   const cy = worldY(view.lat, z) * scale;
+  // Pendant la pose, on remonte le centre visuel pour que l'emplacement du mot reste au-dessus de la feuille.
+  const poseOpen = usePetitMot((s) => s.sheet === "pose");
+  const placing = usePetitMot((s) => s.placing);
+  // Mode Placer : le mot au centre de la zone libre (sous les chips, au-dessus de la barre).
+  const midY = placing ? (128 + size.h - 160) / 2 : poseOpen ? size.h * 0.32 : size.h / 2;
   const left = cx - size.w / 2;
-  const top = cy - size.h / 2;
+  const top = cy - midY;
   const tilePx = TILE * scale;
   const x0 = Math.floor(left / tilePx);
   const x1 = Math.floor((left + size.w) / tilePx);
@@ -743,7 +749,7 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
           gesture.current = { zoom: current.zoom, dist: 0, lat: current.lat, lng: current.lng, x: e.clientX, y: e.clientY };
         }
         cancelPress();
-        if (pts.length === 1 && !useHdar.getState().pendingSpot && box.current) {
+        if (pts.length === 1 && !useHdar.getState().pendingSpot && usePetitMot.getState().sheet !== "pose" && box.current) {
           const p = { t: 0, x: e.clientX, y: e.clientY, fired: false };
           p.t = window.setTimeout(() => { p.fired = true; setRing(null); flyToMe(); }, 500);
           press.current = p;
@@ -795,7 +801,8 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
         const start = longPressed ? null : gesture.current;
         pointers.current.delete(e.pointerId);
         const waiting = useHdar.getState().pendingSpot;
-        if (waiting && start && start.dist === 0 && pointers.current.size === 0 && box.current) {
+        const placing = usePetitMot.getState().sheet === "pose";
+        if ((waiting || placing) && start && start.dist === 0 && pointers.current.size === 0 && box.current) {
           const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
           const target = e.target as HTMLElement;
           if (moved < 16 && !target.closest("button")) {
@@ -803,7 +810,8 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
             const f = frame.current;
             const lat = latFromY((f.top + (e.clientY - rect.top)) / f.scale, f.z);
             const lng = lngFromX((f.left + (e.clientX - rect.left)) / f.scale, f.z);
-            useHdar.getState().dropSpot(lat, lng);
+            if (waiting) useHdar.getState().dropSpot(lat, lng);
+            else dropPetitMotDraft({ lat, lng });
           }
         }
         if (pointers.current.size === 0) gesture.current = null;
@@ -876,6 +884,7 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
         );
       })}
       <PetitMotsLayer project={project} box={vb} zoom={zoom} w={size.w} h={size.h} />
+      <PetitMotDraft project={project} zoom={zoom} />
       {nobodyNear && (
         <NobodyNear at={you} visible={visible} onClose={() => setNobodyClosed(true)}
           nearest={nearest && nearestHidden ? bucketDistance(nearest.d) : null} onNearest={fitNearest}>
@@ -1275,8 +1284,9 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
       {proposing && (
         <span className="pointer-events-none absolute top-1/2 left-1/2 z-30 -translate-x-1/2 -translate-y-1/2 text-3xl">⌖</span>
       )}
-      {!pending && !proposing && !picking && <PetitMotControls at={located ? you : { lat: view.lat, lng: view.lng }} />}
-      <div className="absolute end-3 bottom-6 z-30 flex flex-col gap-2">
+      {!pending && !proposing && !picking && <PetitMotSheets />}
+      <div className={"absolute end-3 z-30 flex flex-col gap-2 " + (placing ? "bottom-36" : "bottom-6")}>
+        {!pending && !proposing && !picking && <PetitMotButton />}
         <MapGiftButton />
         <button type="button" className="size-11 rounded-full bg-night/90 text-lg text-ink" aria-label="Zoom avant" onClick={() => animateTo(viewRef.current.zoom + 1)}>
           +

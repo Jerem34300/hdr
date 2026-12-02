@@ -125,10 +125,11 @@ function Privacy() {
           Il faut un profil pour en poser un.
         </li>
         <li>
-          Sa position est <strong>floutée au moment de la pose</strong> : un point tiré au hasard à
-          environ 500 m autour de toi (environ 2 km dans les pays où les relations entre personnes de
-          même sexe sont pénalisées). Ta position exacte n'est <strong>jamais enregistrée</strong>, et
-          modifier le texte ne déplace pas le point.
+          Tu choisis <strong>l'emplacement du mot</strong> sur la carte, dans un rayon de 10 km
+          autour de toi (ou de l'épingle, si tu t'es placé à la main). Cet emplacement est ensuite
+          <strong>flouté</strong> : un point tiré au hasard à environ 500 m (environ 2 km dans les pays
+          où les relations entre personnes de même sexe sont pénalisées). Ta position exacte n'est{" "}
+          <strong>jamais enregistrée</strong>. Modifier seulement le texte ne déplace pas le mot.
         </li>
         <li>
           Il reste <strong>30 jours au maximum</strong> après la pose, sans prolongation (même si tu

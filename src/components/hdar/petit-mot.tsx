@@ -2,25 +2,64 @@
  * « Petit mot » : une phrase par personne, posée sur la carte, qui reste visible même hors ligne
  * et mène au profil. 30 jours au maximum, position floutée côté serveur, Signaler, retrait d'un geste.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { Bell, BellRing, Clock, Flag, MessageCircle, Pencil, ShieldCheck, Trash2, User, X } from "lucide-react";
+import { Bell, BellRing, Clock, Flag, MapPinned, MessageCircle, Pencil, ShieldCheck, Trash2, User, X } from "lucide-react";
 import { askConfirm } from "@/lib/hdar/confirm";
 import { locale, t, tf, useLang } from "@/lib/hdar/i18n";
 import { usePhoto } from "@/lib/hdar/photos";
 import { dismissPushAsk, enablePush, pushActive, pushSupported } from "@/lib/hdar/push";
 import { useHdar } from "@/lib/hdar/store";
 import { pgTime } from "@/lib/hdar/live";
-import { daysLeft, petitMotClean, petitMotOk, postedLabel, PETIT_MOT_MAX } from "@/lib/hdar/petit-mot-filter";
+import { TipBubble, useTipAllowed } from "./tip-bubble";
+import { clampPetitMotAt, daysLeft, petitMotClean, petitMotOk, petitMotWithin, postedLabel, PETIT_MOT_MAX, type Geo } from "@/lib/hdar/petit-mot-filter";
 import {
-  loadMine, petitMotEnable, petitMotRemove, petitMotReport, petitMotSave, petitMotsArea, usePetitMot, type PetitMot,
+  cancelPlacing, closePetitMotSheet, confirmPlacing, loadMine, openPose, petitMotEnable, petitMotRemove,
+  petitMotReport, petitMotSave, petitMotsArea, setPetitMotDraft, setPetitMotDraftBody, startPlacing,
+  usePetitMot, type PetitMot,
 } from "@/lib/hdar/petit-mot";
 
 type Box = { s: number; w: number; n: number; e: number };
 type Project = (lat: number, lng: number) => { x: number; y: number };
 const coral = "bg-gradient-to-r from-[#FA6F6C] to-[#ff8f6b] font-display font-extrabold text-night shadow-[0_0_24px_rgba(250,111,108,.5)]";
 const useI18n = () => useLang((s) => s.lang + ":" + s.ready);
+const TIP_KEY = "hdar-petit-mot-tip";
+
+/** Enveloppe au trait, dans le même esprit que le bouton cadeau (rond, dégradé, halo). Ouverte pour poser, fermée et scellée quand un mot est sur la carte. */
+function EnvelopeIcon({ sealed }: { sealed?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="size-[22px] text-night" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+      {sealed ? (
+        <>
+          <rect x="3" y="6.2" width="18" height="13.3" rx="2.2" />
+          <path d="M3.6 8.1 12 13.8 20.4 8.1" />
+          <circle cx="12" cy="14.3" r="2.15" fill="#FA6F6C" stroke="#3b1020" strokeWidth="1.1" />
+        </>
+      ) : (
+        <>
+          <path d="M3 9.7v8.6a2.2 2.2 0 0 0 2.2 2.2h13.6A2.2 2.2 0 0 0 21 18.3V9.7" />
+          <path d="M3 9.7 12 15.2 21 9.7" />
+          <path d="M3 9.7 12 3.6 21 9.7" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Toucher la carte ou glisser le mot : ramène dans le rayon de 10 km autour de soi (ou du pin). */
+export function dropPetitMotDraft(at: Geo) {
+  const s = usePetitMot.getState();
+  if (s.sheet !== "pose" || !s.placing) return;
+  const here = useHdar.getState().here;
+  if (!here) {
+    toast(t("Pour choisir l'emplacement de ton petit mot, place-toi d'abord sur la carte."));
+    return;
+  }
+  const next = clampPetitMotAt(here, at);
+  if (!petitMotWithin(here, at)) toast(t("Ton petit mot reste autour de toi, dans un rayon de 10 km."));
+  setPetitMotDraft(next, true);
+}
 
 function Face({ m, size = 28 }: { m: Pick<PetitMot, "id" | "pseudo" | "online">; size?: number }) {
   const photo = usePhoto(m.id);
@@ -67,10 +106,14 @@ export function PetitMotsLayer({ project, box, zoom, w, h }: { project: Project;
   }, [key, v]);
   // Cartes complètes quand on est assez près et qu'elles ne se chevauchent pas ; sinon une pastille.
   const placed: { x: number; y: number }[] = [];
+  const drafting = usePetitMot((s) => s.sheet === "pose");
+  const placing = usePetitMot((s) => s.placing);
   const items = list
+    .filter((m) => !(drafting && m.mine))
     .map((m) => ({ m, p: project(m.lat, m.lng) }))
     .filter(({ p }) => p.x > -90 && p.y > -40 && p.x < w + 90 && p.y < h + 120)
     .sort((a, b) => Number(b.m.mine) - Number(a.m.mine) || Number(b.m.online) - Number(a.m.online));
+  if (placing) return null;
   return (
     <>
       {items.map(({ m, p }) => {
@@ -115,11 +158,14 @@ function Marker({ m, x, y, full, active }: { m: PetitMot; x: number; y: number; 
   );
 }
 
-function Sheet({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
+function Sheet({ children, onClose, label, allowMap }: { children: ReactNode; onClose: () => void; label: string; allowMap?: boolean }) {
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end bg-black/40" onClick={onClose}>
-      <div role="dialog" aria-label={label} onClick={(e) => e.stopPropagation()}
-        className="mx-auto max-h-[88%] w-full max-w-md overflow-y-auto rounded-t-[28px] border border-b-0 border-line bg-surface/97 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-20px_60px_rgba(0,0,0,.6)] backdrop-blur">
+    <div
+      className={"fixed inset-0 z-[70] flex items-end " + (allowMap ? "pointer-events-none" : "bg-black/40")}
+      onClick={allowMap ? undefined : onClose}
+    >
+      <div role="dialog" aria-label={label} data-sheet-root onClick={(e) => e.stopPropagation()}
+        className={"pointer-events-auto mx-auto max-h-[88%] w-full max-w-md overflow-y-auto rounded-t-[28px] border border-b-0 border-line bg-surface/97 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-20px_60px_rgba(0,0,0,.6)] backdrop-blur " + (allowMap ? "max-h-[58%]" : "")}>
         <span className="mx-auto mb-3 block h-1 w-10 rounded-full bg-white/20" />
         {children}
       </div>
@@ -206,32 +252,56 @@ function AlertsAsk() {
   );
 }
 
-/** Poser ou modifier son petit mot (10 secondes : une phrase, un bouton). */
-function PoseSheet({ at }: { at: { lat: number; lng: number } }) {
+/** Poser ou modifier son petit mot (10 secondes : une phrase, un bouton). L'emplacement se choisit sur la carte. */
+function PoseSheet() {
   useI18n();
   const mine = usePetitMot((s) => s.mine);
+  const draft = usePetitMot((s) => s.draft);
+  const here = useHdar((s) => s.here);
   const [text, setText] = useState(mine?.body ?? "");
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { window.setTimeout(() => ref.current?.focus(), 80); }, []);
-  const close = () => usePetitMot.setState({ sheet: null });
+  const close = () => closePetitMotSheet();
+  const setBody = (v: string) => { setText(v); setPetitMotDraftBody(v); };
   const body = text.trim();
   const bad = body.length >= 3 && !petitMotOk(body);
+  const at = draft ?? here;
   const save = () => {
     if (body.length < 3 || bad || busy) return;
+    if (!at) { toast(t("Pour choisir l'emplacement de ton petit mot, place-toi d'abord sur la carte.")); return; }
     setBusy(true);
-    void petitMotSave(body, at)
+    const move = !mine || !!draft?.moved;
+    void petitMotSave(body, at, { here, move })
       .then(() => { toast(mine ? t("Petit mot modifié") : t("Petit mot posé sur la carte")); close(); })
       .catch((e: unknown) => toast(e instanceof Error ? t(e.message) : t("Action impossible")))
       .finally(() => setBusy(false));
   };
+  const placing = usePetitMot((s) => s.placing);
+  if (placing) {
+    return createPortal(
+      <div className="pointer-events-none fixed inset-0 z-[70] flex items-end">
+        <div role="dialog" aria-label={t("Emplacement du petit mot")} data-sheet-root data-testid="petit-mot-place"
+          className="pointer-events-auto mx-auto w-full max-w-md rounded-t-[24px] border border-b-0 border-line bg-surface/97 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-16px_40px_rgba(0,0,0,.55)] backdrop-blur">
+          <span className="mx-auto mb-3 block h-1 w-10 rounded-full bg-white/20" />
+          <p className="font-display text-lg font-extrabold">{t("Emplacement du petit mot")}</p>
+          <p className="mt-0.5 text-xs text-muted">{t("Glisse le mot, ou touche l'endroit voulu.")}</p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <button type="button" data-act="petit-mot-place-cancel" className="flex h-11 items-center justify-center rounded-full border border-line font-bold" onClick={cancelPlacing}>{t("Annuler")}</button>
+            <button type="button" data-act="petit-mot-place-ok" className={"flex h-11 items-center justify-center rounded-full " + coral} onClick={confirmPlacing}>{t("Valider")}</button>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
   return (
-    <Sheet onClose={close} label={t("Ton petit mot sur la carte")}>
-      <Head title={mine ? t("Modifier mon petit mot") : t("Ton petit mot sur la carte")} onClose={close} />
+    <Sheet allowMap onClose={close} label={mine ? t("Modifier mon petit mot") : t("Laisser un petit mot")}>
+      <Head title={mine ? t("Modifier mon petit mot") : t("Laisser un petit mot")} onClose={close} />
       <p className="mt-1 text-xs text-muted">{t("Une phrase pour qu'on vienne te parler, même quand tu n'es pas là.")}</p>
       <div className={"mt-3 rounded-2xl bg-night/60 p-3 ring-1 " + (bad ? "ring-red-400/70" : "ring-signal/60")}>
         <textarea ref={ref} data-testid="petit-mot-input" rows={2} maxLength={PETIT_MOT_MAX} value={text} placeholder={t("Ex. : un verre en terrasse ce soir ?")}
-          onChange={(e) => setText(petitMotClean(e.target.value))}
+          onChange={(e) => setBody(petitMotClean(e.target.value))}
           className="w-full resize-none bg-transparent text-[15px] leading-snug outline-none placeholder:text-muted/60" />
         <p className="flex justify-between text-[10px] text-muted">
           <span className="text-red-300">{bad ? t("Ce petit mot contient des mots refusés") : ""}</span>
@@ -240,15 +310,18 @@ function PoseSheet({ at }: { at: { lat: number; lng: number } }) {
       </div>
       {!mine && (
         <div className="mt-2 flex gap-2 overflow-x-auto text-xs [scrollbar-width:none]">
-          {IDEAS.map((s) => <button type="button" key={s} className="shrink-0 rounded-full bg-white/5 px-3 py-1.5 text-muted ring-1 ring-white/10" onClick={() => setText(t(s))}>{t(s)}</button>)}
+          {IDEAS.map((s) => <button type="button" key={s} className="shrink-0 rounded-full bg-white/5 px-3 py-1.5 text-muted ring-1 ring-white/10" onClick={() => setBody(t(s))}>{t(s)}</button>)}
         </div>
       )}
-      <div className="mt-3 space-y-2 text-xs text-muted">
-        <p className="flex items-center gap-2"><ShieldCheck className="size-4 shrink-0 text-[#A1E3C3]" /><span>{mine?.radius === 2000 ? t("Position floutée à ~2 km. Jamais ton adresse.") : t("Position floutée à ~500 m. Jamais ton adresse.")}</span></p>
+      <button type="button" data-act="petit-mot-place" className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line font-bold" onClick={startPlacing}>
+        <MapPinned className="size-4 shrink-0" />{t("Choisir l'emplacement")}
+      </button>
+      <div className="mt-2.5 space-y-1.5 text-xs text-muted">
+        <p className="flex items-start gap-2"><MapPinned className="mt-0.5 size-4 shrink-0 text-[#A1E3C3]" /><span>{t("Glisse le mot, ou touche l'endroit voulu.")} {t("L'emplacement est flouté, jamais ton adresse. Autour de toi, dans un rayon de 10 km.")}</span></p>
         <p className="flex items-center gap-2"><Clock className="size-4 shrink-0" /><span>{t("Reste 30 jours au maximum, puis disparaît. Tu peux le retirer avant.")}</span></p>
       </div>
       <AlertsAsk />
-      <button type="button" data-act="petit-mot-save" disabled={body.length < 3 || bad || busy} className={"mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full text-lg disabled:opacity-50 " + coral} onClick={save}>
+      <button type="button" data-act="petit-mot-save" disabled={body.length < 3 || bad || busy} className={"mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full text-lg disabled:opacity-50 " + coral} onClick={save}>
         {mine ? t("Enregistrer") : t("Poser mon petit mot")}
       </button>
       <p className="mt-2 text-center text-[10px] text-muted">{t("Un seul petit mot par personne. Les mots crus sont refusés.")}</p>
@@ -261,7 +334,7 @@ function MineSheet() {
   useI18n();
   const mine = usePetitMot((s) => s.mine);
   const [busy, setBusy] = useState(false);
-  const close = () => usePetitMot.setState({ sheet: null });
+  const close = () => closePetitMotSheet();
   if (!mine) return null;
   const end = pgTime(mine.expires_at);
   const mins = (Date.now() - pgTime(mine.created_at)) / 60_000;
@@ -297,18 +370,56 @@ function MineSheet() {
       </div>
       <AlertsAsk />
       <div className="mt-4 grid grid-cols-2 gap-3">
-        <button type="button" data-act="petit-mot-edit" className="flex h-12 items-center justify-center gap-2 rounded-full border border-line font-bold" onClick={() => usePetitMot.setState({ sheet: "pose" })}><Pencil className="size-4 shrink-0" /><span>{t("Modifier")}</span></button>
+        <button type="button" data-act="petit-mot-edit" className="flex h-12 items-center justify-center gap-2 rounded-full border border-line font-bold" onClick={() => openPose(useHdar.getState().here)}><Pencil className="size-4 shrink-0" /><span>{t("Modifier")}</span></button>
         <button type="button" data-act="petit-mot-remove" className="flex h-12 items-center justify-center gap-2 rounded-full border border-red-400/50 font-bold text-red-300" onClick={() => void remove()}><Trash2 className="size-4 shrink-0" /><span>{t("Retirer")}</span></button>
       </div>
     </Sheet>
   );
 }
 
-/** Bouton de la carte + feuilles. Juste après la création du profil, la pose s'ouvre d'elle-même (une fois). */
-export function PetitMotControls({ at }: { at: { lat: number; lng: number } }) {
+/** Bouton rond enveloppe, dans la colonne de droite (même taille et même halo que le cadeau). */
+export function PetitMotButton() {
   useI18n();
   const onboarded = useHdar((s) => s.me.onboarded);
-  const { mine, loaded, sheet, open } = usePetitMot();
+  const mine = usePetitMot((s) => s.mine);
+  const loaded = usePetitMot((s) => s.loaded);
+  const sheet = usePetitMot((s) => s.sheet);
+  const [wantTip, setWantTip] = useState(() => {
+    try { return !localStorage.getItem(TIP_KEY); } catch { return false; }
+  });
+  useEffect(() => { if (onboarded) void loadMine(); }, [onboarded]);
+  const tipOn = wantTip && !mine && !sheet && loaded;
+  const tipOk = useTipAllowed("petit-mot-tip", tipOn, '[data-act="petit-mot-cta"]', "right");
+  const closeTip = () => { setWantTip(false); try { localStorage.setItem(TIP_KEY, "1"); } catch { /* */ } };
+  const tap = () => {
+    closeTip();
+    if (!onboarded) return useHdar.getState().openGate();
+    if (mine) usePetitMot.setState({ sheet: "mine", open: null });
+    else openPose(useHdar.getState().here);
+  };
+  if (onboarded && !loaded) return null;
+  const sealed = !!mine;
+  const label = mine ? t("Mon petit mot") : t("Laisser un petit mot");
+  return (
+    <div className="relative">
+      {tipOn && tipOk && (
+        <div className="absolute end-full top-1/2 z-30 me-2 -translate-y-1/2">
+          <TipBubble arrow="right" onClose={closeTip} onClick={closeTip} testId="petit-mot-tip">{t("Laisser un petit mot")}</TipBubble>
+        </div>
+      )}
+      <button type="button" data-act="petit-mot-cta" data-tip="petit-mot" aria-label={label} onClick={tap}
+        className="relative flex size-11 items-center justify-center rounded-full bg-gradient-to-br from-[#3EE08F] to-[#FA6F6C] shadow-[0_0_16px_#3EE08F]">
+        <EnvelopeIcon sealed={sealed} />
+        {mine?.enabled && <span className="absolute -top-0.5 -end-0.5 size-2.5 rounded-full border-2 border-night bg-[#3EE08F]" />}
+      </button>
+    </div>
+  );
+}
+
+/** Feuilles (pose, mon mot, un mot ouvert) et ouverture automatique juste après la création du profil. */
+export function PetitMotSheets() {
+  const onboarded = useHdar((s) => s.me.onboarded);
+  const { sheet, open } = usePetitMot();
   const was = useRef(onboarded);
   useEffect(() => { if (onboarded) void loadMine(); }, [onboarded]);
   useEffect(() => {
@@ -316,29 +427,102 @@ export function PetitMotControls({ at }: { at: { lat: number; lng: number } }) {
       try {
         if (!localStorage.getItem("hdar-petit-mot-asked")) {
           localStorage.setItem("hdar-petit-mot-asked", "1");
-          window.setTimeout(() => !usePetitMot.getState().mine && usePetitMot.setState({ sheet: "pose" }), 900);
+          window.setTimeout(() => !usePetitMot.getState().mine && openPose(useHdar.getState().here), 900);
         }
       } catch { /* stockage indisponible */ }
     }
     was.current = onboarded;
   }, [onboarded]);
-  const tap = () => {
-    if (!onboarded) return useHdar.getState().openGate();
-    usePetitMot.setState({ sheet: mine ? "mine" : "pose" });
-  };
   return (
     <>
-      {(!onboarded || loaded) && (
-        <button type="button" data-act="petit-mot-cta" onClick={tap}
-          className={"absolute bottom-6 left-1/2 z-30 flex h-11 -translate-x-1/2 items-center gap-2 rounded-full px-4 text-[15px] whitespace-nowrap " + (mine ? "border border-signal/60 bg-night/92 font-display font-extrabold text-ink shadow-xl" : coral)}>
-          <Pencil className="size-4 shrink-0" strokeWidth={2.5} />
-          <span>{mine ? t("Mon petit mot") : t("Poser un petit mot")}</span>
-          {mine && !mine.enabled && <span className="text-xs font-bold text-muted">· {t("caché")}</span>}
-        </button>
-      )}
       {open && <OpenSheet m={open} />}
-      {sheet === "pose" && <PoseSheet at={at} />}
+      {sheet === "pose" && <PoseSheet />}
       {sheet === "mine" && <MineSheet />}
     </>
   );
+}
+
+/** Brouillon d'emplacement : aperçu pendant la feuille, interactif en mode « Placer ». */
+export function PetitMotDraft({ project, zoom: _zoom }: { project: Project; zoom: number }) {
+  useI18n();
+  const placing = usePetitMot((s) => s.placing);
+  const draft = usePetitMot((s) => s.sheet === "pose" ? s.draft : null);
+  const here = useHdar((s) => s.here);
+  const me = useHdar((s) => s.me);
+  if (!draft) return null;
+  const p = project(draft.lat, draft.lng);
+  const fake: PetitMot = { id: "me", pseudo: me.pseudo || t("Moi"), age: me.age, body: draft.body || t("Ton petit mot"), lat: draft.lat, lng: draft.lng, online: true, mins: 0, mine: true };
+  const onDown = (e: ReactPointerEvent) => {
+    if (!placing) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const start = { x: e.clientX, y: e.clientY, lat: draft.lat, lng: draft.lng };
+    const move = (ev: PointerEvent) => {
+      const origin = project(start.lat, start.lng);
+      const hit = unproject(project, start, origin, ev.clientX - start.x, ev.clientY - start.y);
+      const h = useHdar.getState().here;
+      setPetitMotDraft(h ? clampPetitMotAt(h, hit) : hit, true);
+    };
+    const up = () => {
+      el.releasePointerCapture(e.pointerId);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+  const originAt = here ?? draft;
+  const circle = placing && originAt ? radiusPx(project, originAt) : 0;
+  const origin = originAt ? project(originAt.lat, originAt.lng) : null;
+  return (
+    <>
+      {origin && circle > 8 && (
+        <span aria-hidden data-act="petit-mot-radius" className="pointer-events-none absolute z-[16] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-signal/60 bg-signal/[.08]"
+          style={{ left: origin.x, top: origin.y, width: circle * 2, height: circle * 2 }} />
+      )}
+      <div className="absolute z-[20]" style={{ left: p.x, top: p.y }} data-act="petit-mot-draft">
+        <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-signal/80 bg-signal/15" style={{ width: placing ? 64 : 52, height: placing ? 64 : 52 }} />
+        <div
+          role={placing ? "button" : undefined}
+          aria-label={t("Emplacement du petit mot")}
+          onPointerDown={onDown}
+          className={"absolute bottom-1 block text-start " + (placing ? "cursor-grab active:cursor-grabbing" : "pointer-events-none")}
+          style={{ transform: "translateX(-50%)" }}
+        >
+          <div className={"rounded-2xl border border-signal bg-[#14141c]/95 p-2.5 shadow-[0_0_18px_rgba(250,111,108,.45),0_8px_24px_rgba(0,0,0,.55)] backdrop-blur " + (placing ? "w-[180px]" : "w-[150px]")}>
+            <div className="flex items-start gap-1.5">
+              <Face m={fake} />
+              <p className="min-w-0 text-[11px] leading-[1.3] font-semibold break-words text-ink">{draft.body || t("Ton petit mot")}</p>
+            </div>
+          </div>
+          <span className="mx-auto block size-2.5 -translate-y-1.5 rotate-45 border-r border-b border-signal bg-[#14141c]" />
+        </div>
+        <MapPinned className="pointer-events-none absolute left-1/2 top-0 size-6 -translate-x-1/2 -translate-y-[2px] text-signal drop-shadow-[0_2px_6px_rgba(0,0,0,.8)]" strokeWidth={2.4} />
+        <p className="pointer-events-none absolute top-6 left-1/2 w-max -translate-x-1/2 rounded-full bg-night/90 px-2.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-signal ring-1 ring-signal/40">{t("Emplacement du petit mot")}</p>
+      </div>
+    </>
+  );
+}
+
+/** Rayon en pixels d'un cercle de 10 km, calé sur la projection de la carte. */
+function radiusPx(project: Project, at: Geo) {
+  const north = { lat: at.lat + 10_000 / 110_540, lng: at.lng };
+  const a = project(at.lat, at.lng);
+  const b = project(north.lat, north.lng);
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** Inverse locale de project : un décalage en pixels depuis un point connu. */
+function unproject(project: Project, start: Geo, origin: { x: number; y: number }, dx: number, dy: number): Geo {
+  // 1° lat ≈ 111 320 m ; on estime l'échelle en projetant un petit pas.
+  const step = 0.001;
+  const n = project(start.lat + step, start.lng);
+  const e = project(start.lat, start.lng + step);
+  const dlat = n.y !== origin.y ? step * (-dy) / (n.y - origin.y) : 0; // y down → north is negative dy when n.y < origin.y
+  const dlng = e.x !== origin.x ? step * dx / (e.x - origin.x) : 0;
+  return { lat: start.lat + dlat, lng: start.lng + dlng };
 }

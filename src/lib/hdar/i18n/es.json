@@ -2332,5 +2332,14 @@
   "{n} n'est pas en ligne": "{n} no está en línea",
   "Écris au moins quelques mots": "Escribe al menos unas palabras",
   "Être prévenu quand on t'écrit ?": "¿Quieres que te avisemos cuando alguien te escriba?",
-  "Être prévenu quand {n} répond ?": "¿Quieres que te avisemos cuando {n} responda?"
+  "Être prévenu quand {n} répond ?": "¿Quieres que te avisemos cuando {n} responda?",
+  "Emplacement du petit mot": "Ubicación de la nota",
+  "Glisse le mot, ou touche l'endroit voulu.": "Arrastra la nota, o toca el lugar que quieras.",
+  "L'emplacement est flouté, jamais ton adresse. Autour de toi, dans un rayon de 10 km.": "La ubicación se difumina, nunca tu dirección. Alrededor de ti, en un radio de 10 km.",
+  "Laisser un petit mot": "Dejar una nota",
+  "Moi": "Yo",
+  "Pour choisir l'emplacement de ton petit mot, place-toi d'abord sur la carte.": "Para elegir el lugar de tu nota, colócate primero en el mapa.",
+  "Ton petit mot": "Tu nota",
+  "Ton petit mot reste autour de toi, dans un rayon de 10 km.": "Tu nota se queda a tu alrededor, en un radio de 10 km.",
+  "Choisir l'emplacement": "Elegir el lugar"
 }

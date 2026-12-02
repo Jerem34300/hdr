@@ -4,6 +4,31 @@
  */
 export const PETIT_MOT_MAX = 80;
 export const PETIT_MOT_DAYS = 30;
+/** Rayon max autour de soi (ou du pin manuel) pour l'emplacement du mot ; même valeur que hdar.petit_mot_max_m(). */
+export const PETIT_MOT_MAX_M = 10_000;
+
+export type Geo = { lat: number; lng: number };
+
+function hav(a: Geo, b: Geo) {
+  const R = 6_371_000;
+  const p1 = (a.lat * Math.PI) / 180, p2 = (b.lat * Math.PI) / 180;
+  const dphi = ((b.lat - a.lat) * Math.PI) / 180, dl = ((b.lng - a.lng) * Math.PI) / 180;
+  const h = Math.sin(dphi / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Vrai si l'emplacement du mot est dans le rayon autorisé autour de soi. */
+export function petitMotWithin(here: Geo, at: Geo, maxM = PETIT_MOT_MAX_M) {
+  return hav(here, at) <= maxM + 1;
+}
+
+/** Ramène l'emplacement sur le bord du rayon s'il dépasse (approximation valable à 10 km). */
+export function clampPetitMotAt(here: Geo, at: Geo, maxM = PETIT_MOT_MAX_M): Geo {
+  const d = hav(here, at);
+  if (d <= maxM || d === 0) return at;
+  const t = maxM / d;
+  return { lat: here.lat + (at.lat - here.lat) * t, lng: here.lng + (at.lng - here.lng) * t };
+}
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 

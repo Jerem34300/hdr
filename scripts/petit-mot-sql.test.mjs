@@ -38,6 +38,7 @@ async function db() {
   const pg = new PGlite();
   await pg.exec(STUBS);
   await pg.exec(readFileSync(new URL("../supabase/hdar_v151_petit_mot.sql", import.meta.url), "utf8"));
+  await pg.exec(readFileSync(new URL("../supabase/hdar_v152_petit_mot_place.sql", import.meta.url), "utf8"));
   await pg.exec(`insert into hdar.profiles (user_id, pseudo, age, profile_at) values ('a','Nina',29,now()),('b','Sam',26,now()),('c','Lea',38,now()),('d','Max',40,now()),('x','SansProfil',30,null);`);
   return pg;
 }
@@ -121,6 +122,24 @@ test("3 signalements : masqué automatiquement ; l'admin peut rétablir", async 
   assert.equal((await one(pg, "select public.hdar_petit_mots_area(48.8, 2.3, 48.9, 2.4) j")).j.length, 0);
   await pg.query("select public.hdar_admin_petit_mot_set('admin', 'a', false)");
   assert.equal((await one(pg, "select hidden from hdar.petit_mots where user_id = 'a'")).hidden, false);
+});
+
+test("emplacement : 10 km autour de soi, déplacement sans prolonger les 30 jours", async () => {
+  const pg = await db();
+  await as(pg, "a");
+  const a = (await one(pg, "select public.hdar_petit_mot_save('Premier texte du soir', 48.86, 2.35, null, false, 48.86, 2.35, true) j")).j;
+  // Texte seul : l'emplacement et la fin restent.
+  const b = (await one(pg, "select public.hdar_petit_mot_save('Texte seul', 40.0, 3.0, null, false, 48.86, 2.35, false) j")).j;
+  assert.equal(b.body, "Texte seul");
+  assert.equal(b.expires_at, a.expires_at);
+  assert.equal(b.lat, a.lat);
+  // Trop loin (~20 km au nord) : refusé.
+  await assert.rejects(pg.query("select public.hdar_petit_mot_save('Trop loin', 49.05, 2.35, null, false, 48.86, 2.35, true)"), /10 km/);
+  // Déplacement proche : nouvel emplacement flouté, même date de fin.
+  const c = (await one(pg, "select public.hdar_petit_mot_save('Déplacé', 48.88, 2.35, null, false, 48.86, 2.35, true) j")).j;
+  assert.equal(c.expires_at, a.expires_at);
+  assert.ok(Math.abs(c.lat - 48.88) < 0.0046);
+  assert.notEqual(c.lat, a.lat);
 });
 
 test("alerte message : neutre (ni pseudo ni contenu) et 24 h de durée de vie", async () => {

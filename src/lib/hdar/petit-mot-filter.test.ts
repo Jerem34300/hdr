@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { daysLeft, petitMotClean, petitMotOk, postedLabel } from "./petit-mot-filter.ts";
+import { clampPetitMotAt, daysLeft, petitMotClean, petitMotOk, petitMotWithin, postedLabel } from "./petit-mot-filter.ts";
 
 test("petits mots acceptés", () => {
   for (const s of ["Terrasse vers Beaubourg ce soir, qui me rejoint ?", "Souvent au Marais après le boulot", "Couple sympa, partants pour un verre", "Culture et cinéma le dimanche", "Bite-sized tapas ?".replace("Bite-sized", "Petites")]) {
@@ -30,4 +30,14 @@ test("30 jours au maximum", () => {
   assert.equal(daysLeft(now + 45 * 86_400_000, now), 30);
   assert.equal(daysLeft(now + 27.2 * 86_400_000, now), 28);
   assert.equal(daysLeft(now - 1, now), 0);
+});
+
+test("emplacement : 10 km autour de soi, pas plus loin", () => {
+  const here = { lat: 48.86, lng: 2.35 };
+  assert.equal(petitMotWithin(here, { lat: 48.90, lng: 2.35 }), true); // ~4,4 km
+  assert.equal(petitMotWithin(here, { lat: 49.05, lng: 2.35 }), false); // ~21 km
+  const far = { lat: 49.05, lng: 2.35 };
+  const c = clampPetitMotAt(here, far);
+  assert.equal(petitMotWithin(here, c), true);
+  assert.notEqual(c.lat, far.lat);
 });
