@@ -380,7 +380,9 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
   const cy = worldY(view.lat, z) * scale;
   // Pendant la pose, on remonte le centre visuel pour que l'emplacement du mot reste au-dessus de la feuille.
   const poseOpen = usePetitMot((s) => s.sheet === "pose");
-  const midY = poseOpen ? size.h * 0.32 : size.h / 2;
+  const placing = usePetitMot((s) => s.placing);
+  // Mode Placer : le mot au centre de la zone libre (sous les chips, au-dessus de la barre).
+  const midY = placing ? (128 + size.h - 160) / 2 : poseOpen ? size.h * 0.32 : size.h / 2;
   const left = cx - size.w / 2;
   const top = cy - midY;
   const tilePx = TILE * scale;
@@ -882,7 +884,7 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
         );
       })}
       <PetitMotsLayer project={project} box={vb} zoom={zoom} w={size.w} h={size.h} />
-      <PetitMotDraft project={project} />
+      <PetitMotDraft project={project} zoom={zoom} />
       {nobodyNear && (
         <NobodyNear at={you} visible={visible} onClose={() => setNobodyClosed(true)}
           nearest={nearest && nearestHidden ? bucketDistance(nearest.d) : null} onNearest={fitNearest}>
@@ -1283,7 +1285,7 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
         <span className="pointer-events-none absolute top-1/2 left-1/2 z-30 -translate-x-1/2 -translate-y-1/2 text-3xl">⌖</span>
       )}
       {!pending && !proposing && !picking && <PetitMotSheets />}
-      <div className="absolute end-3 bottom-6 z-30 flex flex-col gap-2">
+      <div className={"absolute end-3 z-30 flex flex-col gap-2 " + (placing ? "bottom-36" : "bottom-6")}>
         {!pending && !proposing && !picking && <PetitMotButton />}
         <MapGiftButton />
         <button type="button" className="size-11 rounded-full bg-night/90 text-lg text-ink" aria-label="Zoom avant" onClick={() => animateTo(viewRef.current.zoom + 1)}>

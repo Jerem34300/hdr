@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { useCountry } from "./country";
 import { rpcCall } from "./live";
 import { devOverride, isRiskCountry, locatedInRiskCountry } from "./safe-countries";
+import { flyTo } from "./map-focus";
 import type { Geo } from "./petit-mot-filter";
 
 export type PetitMot = { id: string; pseudo: string; age: number | null; body: string; lat: number; lng: number; online: boolean; mins: number; mine: boolean };
@@ -64,8 +65,10 @@ export const usePetitMot = create<{
   sheet: null | "pose" | "mine";
   open: PetitMot | null;
   draft: PetitMotDraft | null;
+  placing: boolean;
+  placeFrom: Geo | null;
   v: number;
-}>(() => ({ mine: null, loaded: false, sheet: null, open: null, draft: null, v: 0 }));
+}>(() => ({ mine: null, loaded: false, sheet: null, open: null, draft: null, placing: false, placeFrom: null, v: 0 }));
 
 /** Ouvre la pose (nouveau mot ou modification), avec un brouillon d'emplacement. */
 export function openPose(here: Geo | null) {
@@ -75,11 +78,33 @@ export function openPose(here: Geo | null) {
     sheet: "pose",
     open: null,
     draft: at ? { ...at, body: mine?.body ?? "", moved: false } : null,
+    placing: false,
+    placeFrom: null,
   });
 }
 
 export function closePetitMotSheet() {
-  usePetitMot.setState({ sheet: null, draft: null });
+  usePetitMot.setState({ sheet: null, draft: null, placing: false, placeFrom: null });
+}
+
+/** Passe en mode « Placer » : petite barre, carte recentrée sur le mot. */
+export function startPlacing() {
+  const d = usePetitMot.getState().draft;
+  usePetitMot.setState({ placing: true, placeFrom: d ? { lat: d.lat, lng: d.lng } : null });
+  if (d) flyTo(d.lat, d.lng, 11);
+}
+
+export function cancelPlacing() {
+  const { placeFrom, draft } = usePetitMot.getState();
+  usePetitMot.setState({
+    placing: false,
+    placeFrom: null,
+    draft: draft && placeFrom ? { ...draft, lat: placeFrom.lat, lng: placeFrom.lng } : draft,
+  });
+}
+
+export function confirmPlacing() {
+  usePetitMot.setState({ placing: false, placeFrom: null });
 }
 
 /** Déplace le brouillon (déjà ramené dans le rayon par l'appelant). */
