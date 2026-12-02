@@ -66,6 +66,7 @@ import { pinMeet, unpinMeet, useMeetLive, useMeetup, type MeetDemo } from "@/lib
 import { Map as MapIcon, Navigation2, Radar as RadarIcon } from "lucide-react";
 import { distanceM } from "@/lib/hdar/meetup";
 import { uploadChatMedia } from "@/lib/hdar/chat-media";
+import { NoteSentCard, OfflineBanner } from "./leave-note";
 
 const MAX_VOICE_SEC = 60;
 
@@ -92,6 +93,9 @@ export function LiveChat({ userId, pseudo, demo }: { userId: string; pseudo: str
   const onboarded = useHdar((s) => s.me.onboarded) && !(import.meta.env.DEV && typeof location !== "undefined" && location.search.includes("asdiscret"));
   const [camera, setCamera] = useState(false);
   const [seenAt, setSeenAt] = useState<number | null>(null);
+  // « Laisser un mot » : l'autre n'est pas en ligne, le message l'attendra (null = pas encore su).
+  const [offline, setOffline] = useState<boolean | null>(null);
+  const [noteSent, setNoteSent] = useState(false);
   const openGate = useHdar((s) => s.openGate);
   const closeView = useHdar((s) => s.closeView);
   const openProfile = useHdar((s) => s.openProfile);
@@ -236,7 +240,11 @@ export function LiveChat({ userId, pseudo, demo }: { userId: string; pseudo: str
     if (demo) return;
     let alive = true;
     getProfile(deviceId(), userId)
-      .then((p) => alive && p?.photo && setPhoto(p.photo))
+      .then((p) => {
+        if (!alive || !p) return;
+        if (p.photo) setPhoto(p.photo);
+        setOffline(!p.online);
+      })
       .catch(() => undefined);
     return () => {
       alive = false;
@@ -479,7 +487,8 @@ export function LiveChat({ userId, pseudo, demo }: { userId: string; pseudo: str
       }} />}
       {meet.flash && <MeetFlash color={meet.flash} pseudo={pseudo} onDone={meet.clearFlash} />}
       <div className="chat-wall min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 py-4">
-        {msgs.length === 0 && (
+        {offline && !isBot(userId) && <OfflineBanner name={pseudo} />}
+        {msgs.length === 0 && !offline && (
           <p className="text-center text-sm text-muted">Aucun message. Écris le premier.</p>
         )}
         {msgs.map((m, i) => (
@@ -533,6 +542,7 @@ export function LiveChat({ userId, pseudo, demo }: { userId: string; pseudo: str
             </div>
           </Row>
         ))}
+        {noteSent && offline && <NoteSentCard name={pseudo} />}
         <div ref={end} />
       </div>
       {rec !== null && (
@@ -674,6 +684,7 @@ export function LiveChat({ userId, pseudo, demo }: { userId: string; pseudo: str
             ty.stop();
             if (demo) return;
             void sendLive({ data: { self: deviceId(), to: userId, body, replyTo: r?.id ?? null } })
+              .then(() => { if (offline && !isBot(userId)) setNoteSent(true); })
               .then(() => mentionNotify("dm", userId, body))
               .then(refresh)
               // Keep the draft so a failed send (network, flood guard) isn't lost.

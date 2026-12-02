@@ -28,6 +28,7 @@ import { AD_CATEGORIES, adPins, adsLayerOn, setAdsLayer, type AdPin } from "@/li
 import { Layers, LocateFixed, Rocket } from "lucide-react";
 import { layerOfPlace, useLayers, type LayerKey } from "@/lib/hdar/map-layers";
 import { LayerRow, VenueLegend } from "./map-layer-row";
+import { PetitMotControls, PetitMotsLayer } from "./petit-mot";
 import { Link } from "@tanstack/react-router";
 import { Safe } from "./safe";
 import { BoostNudge } from "./boost-nudge";
@@ -874,6 +875,7 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
           </span>
         );
       })}
+      <PetitMotsLayer project={project} box={vb} zoom={zoom} w={size.w} h={size.h} />
       {nobodyNear && (
         <NobodyNear at={you} visible={visible} onClose={() => setNobodyClosed(true)}
           nearest={nearest && nearestHidden ? bucketDistance(nearest.d) : null} onNearest={fitNearest}>
@@ -1273,6 +1275,7 @@ export function MapView({ place, spots, onPerson, onSpot, onArea }: Props) {
       {proposing && (
         <span className="pointer-events-none absolute top-1/2 left-1/2 z-30 -translate-x-1/2 -translate-y-1/2 text-3xl">⌖</span>
       )}
+      {!pending && !proposing && !picking && <PetitMotControls at={located ? you : { lat: view.lat, lng: view.lng }} />}
       <div className="absolute end-3 bottom-6 z-30 flex flex-col gap-2">
         <MapGiftButton />
         <button type="button" className="size-11 rounded-full bg-night/90 text-lg text-ink" aria-label="Zoom avant" onClick={() => animateTo(viewRef.current.zoom + 1)}>

@@ -1,3 +1,4 @@
+import { OfflineBanner } from "./leave-note";
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSun, MapPinned, Moon, Snowflake, Sun } from "lucide-react";
 import { SKY_LABEL, useWeather, type Sky } from "@/lib/hdar/weather";
 import { t } from "@/lib/hdar/i18n";
@@ -108,6 +109,8 @@ export function ProfileView({ userId, pseudo, demo }: { userId: string; pseudo: 
   }, [userId, demo]);
 
   const name = profile?.pseudo || pseudo;
+  // Hors ligne : « Laisser un mot », le message l'attendra.
+  const offlineNote = state === "ok" && !!profile && !profile.online && !self && !bot && !isGuest;
   const region = useRegion(self ? null : userId);
   const onMap = useMapFocus((s) => !!s.pins[userId]);
   const inLive = useMapFocus((s) => !!s.liveIds?.has(userId));
@@ -296,14 +299,16 @@ export function ProfileView({ userId, pseudo, demo }: { userId: string; pseudo: 
         </div>
       ) : (
         <div className="dock grid grid-cols-2 gap-3 border-t border-line px-4 pt-3">
+          {offlineNote && <OfflineBanner name={name} className="col-span-2 !mb-0 w-full !max-w-none" />}
           <button
             type="button"
+            data-act={offlineNote ? "leave-note" : undefined}
             disabled={state === "gone"}
-            className="flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#FA6F6C] to-[#ff8f6b] py-3.5 font-display text-lg font-extrabold text-night shadow-[0_0_24px_rgba(250,111,108,.55)] active:scale-[.98] disabled:opacity-40"
+            className="flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#FA6F6C] to-[#ff8f6b] py-3.5 font-display text-lg font-extrabold whitespace-nowrap text-night shadow-[0_0_24px_rgba(250,111,108,.55)] active:scale-[.98] disabled:opacity-40"
             onClick={() => openLive(userId, name)}
           >
-            <MessageCircle className="size-5" />
-            Écrire
+            <MessageCircle className="size-5 shrink-0" />
+            {offlineNote ? <span>Laisser un mot</span> : "Écrire"}
           </button>
           <button
             type="button"

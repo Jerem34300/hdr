@@ -1,6 +1,6 @@
 // hdar service worker: makes the web app installable and shows a page offline.
 // Never caches API traffic (Supabase) or private data.
-const CACHE = "hdar-v10";
+const CACHE = "hdar-v11";
 const CFG = "hdar-cfg"; // adresse + clé publique Supabase et langue, envoyées par l'appli (pour « Refuser » depuis la notif)
 const SHELL = ["/", "/offline.html", "/manifest.webmanifest", "/icon-192.png", "/badge-96.png", "/favicon.svg"];
 
@@ -67,6 +67,17 @@ const NEAR_TXT = {
   ar: ["وصل شخص ما بالقرب منك للتو", "افتح الرادار لترى من هناك."],
 };
 
+// « Nouveau message » (v151) : texte neutre, jamais de pseudo ni de contenu, dans la langue de l'appli.
+const MSG_TXT = {
+  fr: ["Nouveau message", "Quelqu'un t'a écrit. Touche pour lire."],
+  en: ["New message", "Someone wrote to you. Tap to read."],
+  es: ["Nuevo mensaje", "Alguien te ha escrito. Toca para leer."],
+  de: ["Neue Nachricht", "Jemand hat dir geschrieben. Tippe zum Lesen."],
+  it: ["Nuovo messaggio", "Qualcuno ti ha scritto. Tocca per leggere."],
+  pt: ["Nova mensagem", "Alguém te escreveu. Toca para ler."],
+  ar: ["رسالة جديدة", "كتب لك شخص ما. المس للقراءة."],
+};
+
 // Web Push: private messages only (one notification per conversation, collapsed by tag).
 self.addEventListener("push", (e) => {
   let d = {};
@@ -77,8 +88,9 @@ self.addEventListener("push", (e) => {
   }
   const meet = d.type === "meet" || d.type === "meetflash";
   const near = d.type === "near";
+  const msg = d.type === "message";
   e.waitUntil(
-    Promise.all([self.clients.matchAll({ type: "window", includeUncontrolled: true }), meet || near ? cfg() : null]).then(([wins, c]) => {
+    Promise.all([self.clients.matchAll({ type: "window", includeUncontrolled: true }), meet || near || msg ? cfg() : null]).then(([wins, c]) => {
       // App open and visible: it already plays its own sound + toast.
       if (wins.some((w) => w.visibilityState === "visible" || w.focused)) return;
       if (near) {
@@ -91,6 +103,18 @@ self.addEventListener("push", (e) => {
           badge: "/badge-96.png",
           vibrate: [60, 40, 60],
           data: { url: "/" },
+        });
+      }
+      if (msg) {
+        const T = MSG_TXT[(c && c.lang) || "fr"] || MSG_TXT.fr;
+        return self.registration.showNotification(T[0], {
+          body: T[1],
+          tag: d.tag || "hdar-msg",
+          renotify: true,
+          icon: "/icon-192.png",
+          badge: "/badge-96.png",
+          vibrate: [60, 40, 60],
+          data: { url: d.url || "/" },
         });
       }
       if (meet) {
