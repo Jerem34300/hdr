@@ -2334,5 +2334,13 @@
   "{n} n'est pas en ligne": "{n} isn't online",
   "Écris au moins quelques mots": "Write at least a few words",
   "Être prévenu quand on t'écrit ?": "Get notified when someone writes to you?",
-  "Être prévenu quand {n} répond ?": "Get notified when {n} replies?"
+  "Être prévenu quand {n} répond ?": "Get notified when {n} replies?",
+  "Emplacement du petit mot": "Note location",
+  "Glisse le mot, ou touche l'endroit voulu.": "Drag the note, or tap the spot you want.",
+  "L'emplacement est flouté, jamais ton adresse. Autour de toi, dans un rayon de 10 km.": "The location is blurred, never your address. Around you, within 10 km.",
+  "Laisser un petit mot": "Leave a note",
+  "Moi": "Me",
+  "Pour choisir l'emplacement de ton petit mot, place-toi d'abord sur la carte.": "To choose where your note goes, place yourself on the map first.",
+  "Ton petit mot": "Your note",
+  "Ton petit mot reste autour de toi, dans un rayon de 10 km.": "Your note stays around you, within 10 km."
 }

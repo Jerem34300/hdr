@@ -2334,5 +2334,13 @@
   "{n} n'est pas en ligne": "{n} غير متصل",
   "Écris au moins quelques mots": "اكتب بضع كلمات على الأقل",
   "Être prévenu quand on t'écrit ?": "هل تريد تنبيهًا عندما يكتب لك أحد؟",
-  "Être prévenu quand {n} répond ?": "هل تريد تنبيهًا عندما يرد {n}؟"
+  "Être prévenu quand {n} répond ?": "هل تريد تنبيهًا عندما يرد {n}؟",
+  "Emplacement du petit mot": "مكان الكلمة",
+  "Glisse le mot, ou touche l'endroit voulu.": "اسحب الكلمة، أو المس المكان الذي تريده.",
+  "L'emplacement est flouté, jamais ton adresse. Autour de toi, dans un rayon de 10 km.": "المكان مموّه، لا عنوانك أبدًا. حولك، في نطاق 10 كم.",
+  "Laisser un petit mot": "اترك كلمة",
+  "Moi": "أنا",
+  "Pour choisir l'emplacement de ton petit mot, place-toi d'abord sur la carte.": "لاختيار مكان كلمتك، ضع نفسك أولًا على الخريطة.",
+  "Ton petit mot": "كلمتك",
+  "Ton petit mot reste autour de toi, dans un rayon de 10 km.": "تبقى كلمتك حولك، في نطاق 10 كم."
 }

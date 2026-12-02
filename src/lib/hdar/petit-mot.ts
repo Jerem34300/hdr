@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { useCountry } from "./country";
 import { rpcCall } from "./live";
 import { devOverride, isRiskCountry, locatedInRiskCountry } from "./safe-countries";
+import type { Geo } from "./petit-mot-filter";
 
 export type PetitMot = { id: string; pseudo: string; age: number | null; body: string; lat: number; lng: number; online: boolean; mins: number; mine: boolean };
 export type MyPetitMot = { body: string; enabled: boolean; hidden: boolean; created_at: string; expires_at: string; radius: number; lat: number; lng: number };
@@ -33,13 +34,14 @@ function riskHere() {
   return locatedInRiskCountry(s.auto, s.cdn) || isRiskCountry(devOverride());
 }
 
-/** Poser ou modifier (la modification garde la date de départ, la fin et la position). */
-export async function petitMotSave(body: string, at: { lat: number; lng: number }) {
+/** Poser ou modifier. Le texte seul ne change ni les dates ni l'emplacement ; un déplacement (p_move) re-floute le nouvel emplacement, sans prolonger les 30 jours. */
+export async function petitMotSave(body: string, at: Geo, opts?: { here?: Geo | null; move?: boolean }) {
   const s = useCountry.getState();
   const r = await rpcCall<MyPetitMot>("hdar_petit_mot_save", {
     p_body: body, p_lat: at.lat, p_lng: at.lng, p_cc: s.auto ?? s.cdn ?? null, p_risk: riskHere(),
+    p_here_lat: opts?.here?.lat ?? null, p_here_lng: opts?.here?.lng ?? null, p_move: !!opts?.move,
   });
-  usePetitMot.setState({ mine: r, v: Date.now() });
+  usePetitMot.setState({ mine: r, draft: null, v: Date.now() });
   return r;
 }
 export async function petitMotEnable(on: boolean) {
@@ -53,14 +55,43 @@ export async function petitMotRemove() {
 }
 export const petitMotReport = (owner: string, reason: string) => rpcCall("hdar_petit_mot_report", { p_owner: owner, p_reason: reason });
 
-/** État partagé : mon petit mot, la feuille ouverte, et un compteur pour rafraîchir le calque. */
+export type PetitMotDraft = Geo & { body: string; moved: boolean };
+
+/** État partagé : mon petit mot, la feuille ouverte, le brouillon d'emplacement, et un compteur pour rafraîchir le calque. */
 export const usePetitMot = create<{
   mine: MyPetitMot | null;
   loaded: boolean;
   sheet: null | "pose" | "mine";
   open: PetitMot | null;
+  draft: PetitMotDraft | null;
   v: number;
-}>(() => ({ mine: null, loaded: false, sheet: null, open: null, v: 0 }));
+}>(() => ({ mine: null, loaded: false, sheet: null, open: null, draft: null, v: 0 }));
+
+/** Ouvre la pose (nouveau mot ou modification), avec un brouillon d'emplacement. */
+export function openPose(here: Geo | null) {
+  const mine = usePetitMot.getState().mine;
+  const at = mine ? { lat: mine.lat, lng: mine.lng } : here;
+  usePetitMot.setState({
+    sheet: "pose",
+    open: null,
+    draft: at ? { ...at, body: mine?.body ?? "", moved: false } : null,
+  });
+}
+
+export function closePetitMotSheet() {
+  usePetitMot.setState({ sheet: null, draft: null });
+}
+
+/** Déplace le brouillon (déjà ramené dans le rayon par l'appelant). */
+export function setPetitMotDraft(at: Geo, moved = true) {
+  const d = usePetitMot.getState().draft;
+  usePetitMot.setState({ draft: { lat: at.lat, lng: at.lng, body: d?.body ?? "", moved: moved || !!d?.moved } });
+}
+
+export function setPetitMotDraftBody(body: string) {
+  const d = usePetitMot.getState().draft;
+  if (d) usePetitMot.setState({ draft: { ...d, body } });
+}
 
 export async function loadMine() {
   const mine = await petitMotMine().catch(() => null);
