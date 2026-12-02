@@ -117,6 +117,51 @@ function Privacy() {
         </li>
       </ul>
 
+      <h2>Petit mot sur la carte</h2>
+      <ul>
+        <li>
+          Le petit mot est <strong>facultatif</strong> : une phrase de 80 caractères au plus, visible
+          sur la carte avec ton pseudo, ton âge et ta photo de profil, même quand tu n'es pas en ligne.
+          Il faut un profil pour en poser un.
+        </li>
+        <li>
+          Sa position est <strong>floutée au moment de la pose</strong> : un point tiré au hasard à
+          environ 500 m autour de toi (environ 2 km dans les pays où les relations entre personnes de
+          même sexe sont pénalisées). Ta position exacte n'est <strong>jamais enregistrée</strong>, et
+          modifier le texte ne déplace pas le point.
+        </li>
+        <li>
+          Il reste <strong>30 jours au maximum</strong> après la pose, sans prolongation (même si tu
+          reviens ou modifies le texte), puis il est effacé automatiquement. Tu peux le cacher
+          (interrupteur « Affiché sur la carte ») ou le <strong>retirer</strong> à tout moment : il est
+          alors supprimé tout de suite.
+        </li>
+        <li>
+          Les mots crus, insultes, liens, emails et numéros de téléphone sont refusés. Chacun peut
+          signaler un petit mot ; après <strong>3 signalements</strong> de personnes différentes, il est
+          masqué automatiquement en attendant l'examen d'un modérateur. Les signalements (avec le texte
+          signalé) sont effacés avec le petit mot.
+        </li>
+      </ul>
+
+      <h2>Alertes sur ton téléphone</h2>
+      <ul>
+        <li>
+          Les alertes ne s'activent <strong>que si tu le demandes</strong> (bouton « Activer les
+          alertes », puis l'autorisation de ton navigateur). Tu peux les couper à tout moment dans les
+          réglages de l'appli ou du téléphone.
+        </li>
+        <li>
+          Une alerte « nouveau message » est <strong>neutre</strong> : ni pseudo, ni photo, ni contenu
+          du message. Le texte s'affiche dans la langue de ton téléphone.
+        </li>
+        <li>
+          Le service d'envoi de ton navigateur (Google, Apple ou Mozilla) la garde au plus{" "}
+          <strong>24 h</strong> si ton téléphone est éteint, puis l'oublie. Nous gardons seulement
+          l'adresse d'envoi de ton appareil, supprimée quand tu coupes les alertes ou tes données.
+        </li>
+      </ul>
+
       <h2>Live Pro, cadeaux et messages des partenaires</h2>
       <ul>
         <li>Un partenaire ne voit que ce que voit tout membre : ton pseudo, ta fiche et ta zone générale (département). Aucune position précise ni distance ne lui est communiquée.</li>
@@ -287,6 +332,8 @@ function Privacy() {
           Messages privés et leurs médias : <strong>30 jours</strong> maximum, plus tôt si vous
           supprimez tous les deux la conversation.
         </li>
+        <li>Petit mot sur la carte : <strong>30 jours</strong> maximum après la pose (jamais prolongé), plus tôt si tu le retires.</li>
+        <li>Alerte « nouveau message » en attente chez le service d'envoi du navigateur : 24 h maximum.</li>
         <li>Compteur de visites du site : 90 jours.</li>
         <li>Visites de profil (hdar+) : 30 jours.</li>
         <li>Statistiques agrégées anonymes : 400 jours.</li>
