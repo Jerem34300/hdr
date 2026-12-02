@@ -132,8 +132,9 @@ $$;
 -- Petits mots d'une fenêtre de carte (pas de pays entier). Rien d'exact : position déjà floutée ; « posté il y a » = minutes depuis la pose.
 create or replace function public.hdar_petit_mots_area(p_s double precision, p_w double precision, p_n double precision, p_e double precision)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare s text := hdar.self_id();
+declare s text;
 begin
+  begin s := hdar.self_id(); exception when others then s := null; end; -- visiteur pas encore lié : la carte reste lisible
   if p_s is null or p_n - p_s > 3 or p_e - p_w > 4 then return '[]'::jsonb; end if;
   return coalesce((select jsonb_agg(jsonb_build_object('id', x.user_id, 'pseudo', x.pseudo, 'age', x.age, 'body', x.body,
       'lat', x.lat, 'lng', x.lng, 'online', x.online, 'mins', x.mins, 'mine', x.user_id = coalesce(s, ''))) from (

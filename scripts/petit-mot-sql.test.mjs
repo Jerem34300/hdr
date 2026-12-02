@@ -22,7 +22,8 @@ create table hdar.push_subs (endpoint text primary key, user_id text, p256dh tex
 create table hdar.push_sent (user_id text, kind text, ref text, sent_at timestamptz default now(), primary key (user_id, kind, ref));
 create table hdar.push_log (id bigserial primary key, user_id text, kind text, sent_at timestamptz default now());
 create table hdar.live_messages (id bigserial primary key, thread_id text, from_id text, body text, kind text default 'text');
-create function hdar.self_id() returns text language sql stable as $$ select nullif(current_setting('test.uid', true), '') $$;
+-- Comme en prod : sans session liée, self_id() lève une exception.
+create function hdar.self_id() returns text language plpgsql stable as $$ declare s text := nullif(current_setting('test.uid', true), ''); begin if s is null then raise exception 'Non connecté'; end if; return s; end $$;
 create function hdar.is_blocked(a text, b text) returns boolean language sql stable as $$ select exists (select 1 from hdar.live_blocks where (user_id = a and blocked_id = b) or (user_id = b and blocked_id = a)) $$;
 create function hdar.admin_check(k text) returns void language plpgsql as $$ begin if k <> 'admin' then raise exception 'admin'; end if; end $$;
 create function hdar.require_profile(p_user text) returns void language plpgsql stable as $$
@@ -90,6 +91,9 @@ test("interrupteur, retrait et carte (« posté il y a », blocages)", async () 
   assert.equal(typeof area[0].mins, "number");
   assert.equal(area[0].online, false);
   assert.deepEqual((await one(pg, "select public.hdar_petit_mots_area(40, 0, 50, 10) j")).j, []); // fenêtre trop large
+  await as(pg, "");
+  assert.equal((await one(pg, "select public.hdar_petit_mots_area(48.8, 2.3, 48.9, 2.4) j")).j.length, 1); // visiteur non lié : carte lisible
+  await as(pg, "b");
   await pg.exec("insert into hdar.live_blocks values ('a','b')");
   assert.equal((await one(pg, "select public.hdar_petit_mots_area(48.8, 2.3, 48.9, 2.4) j")).j.length, 0);
   await pg.exec("delete from hdar.live_blocks");
