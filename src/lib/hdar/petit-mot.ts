@@ -21,6 +21,20 @@ export async function petitMotsArea(b: { s: number; w: number; n: number; e: num
   }
 }
 
+/** Groupe de petits mots (carte dézoomée) : `n` mots dans la case, `n_online` en ligne ; les champs du mot sont ceux du représentant (en ligne d'abord). Pour n = 1, c'est le mot lui-même. */
+export type PetitMotGroup = PetitMot & { n: number; n_online: number };
+
+/** Fenêtre de carte large (région, pays, continent) -> groupes par case de `cell` degrés (supabase/hdar_v153_petit_mots_clusters.sql). Base pas encore migrée : aucun groupe. */
+export async function petitMotsClusters(b: { s: number; w: number; n: number; e: number }, cell: number): Promise<PetitMotGroup[]> {
+  try {
+    const r = (await rpcCall<PetitMotGroup[]>("hdar_petit_mots_clusters", { p_s: b.s, p_w: b.w, p_n: b.n, p_e: b.e, p_cell: cell })) ?? [];
+    return r.map((g) => ({ ...g, n: Math.max(1, Number(g.n) || 1), n_online: Number(g.n_online) || 0 }));
+  } catch (e) {
+    if (missing(e)) return [];
+    throw e;
+  }
+}
+
 export async function petitMotMine(): Promise<MyPetitMot | null> {
   try {
     return (await rpcCall<MyPetitMot | null>("hdar_petit_mot_mine", {})) ?? null;

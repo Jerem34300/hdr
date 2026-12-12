@@ -75,3 +75,40 @@ export function postedLabel(mins: number): string {
 export function daysLeft(expiresAt: number, now: number): number {
   return Math.max(0, Math.min(PETIT_MOT_DAYS, Math.ceil((expiresAt - now) / 86_400_000)));
 }
+
+// ── Carte dézoomée : cases de grille serveur et regroupement de pastilles qui se touchent ──
+
+/** Taille d'une case (degrés) à ce zoom : ~45 à 90 px à l'écran, alignée sur 360 / 2^k pour que la grille ne bouge pas en zoomant. */
+export function petitMotCell(zoom: number): number {
+  return 360 / 2 ** (Math.round(zoom) + 2);
+}
+
+/** Fenêtre arrondie aux cases (+1 case de marge) et bornée au monde : même clé tant qu'on reste dans les mêmes cases. */
+export function petitMotSnapBox(b: { s: number; w: number; n: number; e: number }, cell: number) {
+  const lo = (v: number, off: number) => Math.floor((v + off) / cell) * cell - off - cell;
+  const hi = (v: number, off: number) => Math.ceil((v + off) / cell) * cell - off + cell;
+  const r = (x: number) => Math.round(x * 1e6) / 1e6;
+  return {
+    s: r(Math.max(-90, lo(b.s, 90))), n: r(Math.min(90, hi(b.n, 90))),
+    w: r(Math.max(-180, lo(b.w, 180))), e: r(Math.min(180, hi(b.e, 180))),
+  };
+}
+
+export type PetitMotPoint<T> = { item: T; x: number; y: number; lat: number; lng: number; n: number; nOnline: number };
+
+/** Regroupe, dans l'ordre reçu (le premier est le représentant), les points à moins de `radius` px. Un point déjà groupé (n > 1) garde son compteur. */
+export function clusterPetitMots<T>(points: PetitMotPoint<T>[], radius: number): PetitMotPoint<T>[] {
+  const out: PetitMotPoint<T>[] = [];
+  for (const p of points) {
+    const hit = out.find((o) => Math.hypot(o.x - p.x, o.y - p.y) < radius);
+    if (!hit) { out.push({ ...p }); continue; }
+    const n = hit.n + p.n;
+    hit.x = (hit.x * hit.n + p.x * p.n) / n;
+    hit.y = (hit.y * hit.n + p.y * p.n) / n;
+    hit.lat = (hit.lat * hit.n + p.lat * p.n) / n;
+    hit.lng = (hit.lng * hit.n + p.lng * p.n) / n;
+    hit.n = n;
+    hit.nOnline += p.nOnline;
+  }
+  return out;
+}
