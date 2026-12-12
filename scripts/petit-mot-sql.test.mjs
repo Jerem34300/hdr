@@ -39,6 +39,7 @@ async function db() {
   await pg.exec(STUBS);
   await pg.exec(readFileSync(new URL("../supabase/hdar_v151_petit_mot.sql", import.meta.url), "utf8"));
   await pg.exec(readFileSync(new URL("../supabase/hdar_v152_petit_mot_place.sql", import.meta.url), "utf8"));
+  await pg.exec(readFileSync(new URL("../supabase/hdar_v153_petit_mots_clusters.sql", import.meta.url), "utf8"));
   await pg.exec(`insert into hdar.profiles (user_id, pseudo, age, profile_at) values ('a','Nina',29,now()),('b','Sam',26,now()),('c','Lea',38,now()),('d','Max',40,now()),('x','SansProfil',30,null);`);
   return pg;
 }
@@ -154,4 +155,41 @@ test("alerte message : neutre (ni pseudo ni contenu) et 24 h de durée de vie", 
   assert.ok(!p.includes("Nina") && !p.includes("Contenu"), p);
   assert.equal(c.payload.type, "message");
   assert.equal(c.payload.ttl, undefined);
+});
+
+test("dézoom (v153) : groupes avec compteur sur toute la carte, mêmes règles de visibilité", async () => {
+  const pg = await db();
+  // Paris (2 mots), Lyon (1), Casablanca (1, pays à risque), un mot masqué et un mot bloqué.
+  for (const [u, txt, lat, lng, cc] of [["a", "Terrasse ce soir", 48.86, 2.35, "FR"], ["b", "Un verre en fin de journée", 48.87, 2.36, "FR"], ["c", "Balade sur les quais", 45.76, 4.83, "FR"], ["d", "Nouveau dans le coin", 33.57, -7.59, "MA"]]) {
+    await as(pg, u);
+    await pg.query("select public.hdar_petit_mot_save($1, $2, $3, $4)", [txt, lat, lng, cc]);
+  }
+  await pg.exec("update hdar.profiles set visible_until = now() + interval '1 hour' where user_id = 'b'");
+  // Visiteur sans session liée : la carte dézoomée reste lisible.
+  await pg.exec("select set_config('test.uid', '', false)");
+  const whole = (await one(pg, "select public.hdar_petit_mots_clusters(-85, -180, 85, 180, 2) j")).j;
+  assert.equal(whole.reduce((n, g) => n + g.n, 0), 4, "les 4 mots sont comptés sur la carte entière");
+  const paris = whole.find((g) => g.n === 2);
+  assert.ok(paris && paris.n_online === 1 && paris.online === true, "le représentant d'un groupe est le mot en ligne");
+  assert.equal(paris.pseudo, "Sam");
+  assert.ok(Math.abs(paris.lat - 48.865) < 0.02);
+  const seul = whole.find((g) => g.pseudo === "Lea");
+  assert.equal(seul.n, 1);
+  assert.equal(seul.body, "Balade sur les quais");
+  // Fenêtre France seule : Casablanca en dehors.
+  const fr = (await one(pg, "select public.hdar_petit_mots_clusters(41, -5, 51.5, 10, 2) j")).j;
+  assert.equal(fr.reduce((n, g) => n + g.n, 0), 3);
+  // Case minuscule : on retrouve chaque mot séparément.
+  const fin = (await one(pg, "select public.hdar_petit_mots_clusters(-85, -180, 85, 180, 0.0001) j")).j;
+  assert.equal(fin.length, 4);
+  // Masqué / bloqué disparaissent, comme sur la RPC de ville.
+  await pg.exec("update hdar.petit_mots set hidden = true where user_id = 'c'");
+  await pg.exec("insert into hdar.live_blocks values ('a', 'd')");
+  await as(pg, "a");
+  const apres = (await one(pg, "select public.hdar_petit_mots_clusters(-85, -180, 85, 180, 2) j")).j;
+  assert.equal(apres.reduce((n, g) => n + g.n, 0), 2);
+  assert.equal(apres.some((g) => g.mine), true);
+  // Entrées absurdes : jamais d'erreur.
+  assert.deepEqual((await one(pg, "select public.hdar_petit_mots_clusters(null, 0, 1, 1, 1) j")).j, []);
+  assert.ok((await one(pg, "select public.hdar_petit_mots_clusters(-500, -900, 500, 900, 1e9) j")).j.length >= 1);
 });

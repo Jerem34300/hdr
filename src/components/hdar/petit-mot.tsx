@@ -13,12 +13,13 @@ import { dismissPushAsk, enablePush, pushActive, pushSupported } from "@/lib/hda
 import { useHdar } from "@/lib/hdar/store";
 import { pgTime } from "@/lib/hdar/live";
 import { TipBubble, useTipAllowed } from "./tip-bubble";
-import { clampPetitMotAt, daysLeft, petitMotClean, petitMotOk, petitMotWithin, postedLabel, PETIT_MOT_MAX, type Geo } from "@/lib/hdar/petit-mot-filter";
+import { clampPetitMotAt, clusterPetitMots, daysLeft, petitMotCell, petitMotClean, petitMotOk, petitMotSnapBox, petitMotWithin, postedLabel, PETIT_MOT_MAX, type Geo, type PetitMotPoint } from "@/lib/hdar/petit-mot-filter";
 import {
   cancelPlacing, closePetitMotSheet, confirmPlacing, loadMine, openPose, petitMotEnable, petitMotRemove,
-  petitMotReport, petitMotSave, petitMotsArea, setPetitMotDraft, setPetitMotDraftBody, startPlacing,
-  usePetitMot, type PetitMot,
+  petitMotReport, petitMotSave, petitMotsArea, petitMotsClusters, setPetitMotDraft, setPetitMotDraftBody, startPlacing,
+  usePetitMot, type PetitMot, type PetitMotGroup,
 } from "@/lib/hdar/petit-mot";
+import { flyTo } from "@/lib/hdar/map-focus";
 
 type Box = { s: number; w: number; n: number; e: number };
 type Project = (lat: number, lng: number) => { x: number; y: number };
@@ -87,41 +88,89 @@ function Status({ m, className = "" }: { m: PetitMot; className?: string }) {
   );
 }
 
-/** Calque de la carte : petits mots de la fenêtre visible (sondage 2 min, rafraîchi après une pose). */
+/** Zoom à partir duquel on charge les mots un par un (RPC de ville) ; en dessous, des groupes par case de grille (RPC v153). */
+const NEAR_ZOOM = 10;
+/** Zoom à partir duquel les bulles complètes s'affichent. */
+const BUBBLE_ZOOM = 12.5;
+
+/** Calque de la carte : petits mots de la fenêtre visible (sondage 2 min, rafraîchi après une pose).
+ *  Zoom ≥ 12,5 : bulles complètes. Zoom 10 – 12,5 : pastilles, regroupées quand elles se touchent. Zoom < 10 : groupes avec compteur
+ *  (jusqu'à la vue pays / continent), pour que la carte ne paraisse jamais vide. Toucher un groupe zoome, toucher un mot l'ouvre. */
 export function PetitMotsLayer({ project, box, zoom, w, h }: { project: Project; box: Box; zoom: number; w: number; h: number }) {
   useI18n();
   const v = usePetitMot((s) => s.v);
   const openId = usePetitMot((s) => s.open?.id);
-  const [list, setList] = useState<PetitMot[]>([]);
+  const [list, setList] = useState<PetitMotGroup[]>([]);
   const q = (x: number) => (Math.round(x * 20) / 20).toFixed(2);
-  const key = zoom >= 10 ? [q(box.s - 0.05), q(box.w - 0.05), q(box.n + 0.05), q(box.e + 0.05)].join(",") : "";
+  const far = zoom < NEAR_ZOOM;
+  const cell = petitMotCell(zoom);
+  const sb = petitMotSnapBox(box, cell);
+  const key = far
+    ? ["g", cell, sb.s, sb.w, sb.n, sb.e].join(",")
+    : ["a", 0, q(box.s - 0.05), q(box.w - 0.05), q(box.n + 0.05), q(box.e + 0.05)].join(",");
   useEffect(() => {
-    if (!key) { setList([]); return; }
-    const [s, ww, n, e] = key.split(",").map(Number);
+    const [kind, c, s, ww, n, e] = key.split(",");
+    const win = { s: Number(s), w: Number(ww), n: Number(n), e: Number(e) };
     let stop = false;
-    const run = () => void petitMotsArea({ s, w: ww, n, e }).then((r) => !stop && setList(r)).catch(() => undefined);
+    const run = () => {
+      const job = kind === "g"
+        ? petitMotsClusters(win, Number(c))
+        : petitMotsArea(win).then((r) => r.map((m): PetitMotGroup => ({ ...m, n: 1, n_online: m.online ? 1 : 0 })));
+      void job.then((r) => !stop && setList(r)).catch(() => undefined);
+    };
     const tm = window.setTimeout(run, 400);
     const id = window.setInterval(() => document.visibilityState === "visible" && run(), 120_000);
     return () => { stop = true; window.clearTimeout(tm); window.clearInterval(id); };
   }, [key, v]);
-  // Cartes complètes quand on est assez près et qu'elles ne se chevauchent pas ; sinon une pastille.
-  const placed: { x: number; y: number }[] = [];
   const drafting = usePetitMot((s) => s.sheet === "pose");
   const placing = usePetitMot((s) => s.placing);
-  const items = list
-    .filter((m) => !(drafting && m.mine))
-    .map((m) => ({ m, p: project(m.lat, m.lng) }))
+  const bubbles = zoom >= BUBBLE_ZOOM;
+  const points: PetitMotPoint<PetitMotGroup>[] = list
+    .filter((g) => !(drafting && g.mine && g.n === 1))
+    .sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.online) - Number(a.online) || b.n - a.n)
+    .map((g) => ({ g, p: project(g.lat, g.lng) }))
     .filter(({ p }) => p.x > -90 && p.y > -40 && p.x < w + 90 && p.y < h + 120)
-    .sort((a, b) => Number(b.m.mine) - Number(a.m.mine) || Number(b.m.online) - Number(a.m.online));
+    .map(({ g, p }) => ({ item: g, x: p.x, y: p.y, lat: g.lat, lng: g.lng, n: g.n, nOnline: g.n_online }));
   if (placing) return null;
+  // Sous le zoom des bulles : les pastilles qui se touchent deviennent un groupe avec compteur.
+  const shown = bubbles ? points : clusterPetitMots(points, 36);
+  // Bulles complètes quand elles ne se chevauchent pas ; sinon une pastille.
+  const placed: { x: number; y: number }[] = [];
+  const marks = shown.map((pt) => {
+    const m = pt.item;
+    if (pt.n > 1) return { z: 1, node: <Cluster key={"g-" + m.id} m={m} x={pt.x} y={pt.y} n={pt.n} nOnline={pt.nOnline} lat={pt.lat} lng={pt.lng} zoom={zoom} /> };
+    // Une bulle complète doit tenir à l'écran (sinon pastille) : jamais de texte coupé par le bord ou la barre du haut.
+    // À droite, la colonne de boutons (enveloppe, cadeau, zoom) occupe ~56 px : la bulle ne passe pas dessous.
+    const col = pt.y > h - 340 && pt.y < h - 40 ? 56 : 0;
+    const fits = pt.x >= 84 && pt.x <= w - 84 - col && pt.y >= 96;
+    const full = bubbles && fits && !placed.some((o) => Math.abs(o.x - pt.x) < 170 && Math.abs(o.y - pt.y) < 96);
+    if (full) placed.push({ x: pt.x, y: pt.y });
+    return { z: full ? 2 : 0, node: <Marker key={m.id} m={m} x={pt.x} y={pt.y} full={full} active={openId === m.id} /> };
+  });
+  // Pastilles dessous, groupes au milieu, bulles complètes dessus : une bulle n'est jamais recouverte par un voisin.
+  return <>{marks.sort((a, b) => a.z - b.z).map((k) => k.node)}</>;
+}
+
+/** Groupe de petits mots (carte dézoomée) : pastille avec une petite enveloppe et le compteur ; un toucher zoome dessus. */
+function Cluster({ m, x, y, n, nOnline, lat, lng, zoom }: { m: PetitMot; x: number; y: number; n: number; nOnline: number; lat: number; lng: number; zoom: number }) {
+  const hot = nOnline > 0;
+  const col = hot ? "#FA6F6C" : "#8a8a99";
+  const big = n >= 10;
   return (
-    <>
-      {items.map(({ m, p }) => {
-        const full = zoom >= 12.5 && !placed.some((o) => Math.abs(o.x - p.x) < 150 && Math.abs(o.y - p.y) < 66);
-        if (full) placed.push(p);
-        return <Marker key={m.id} m={m} x={p.x} y={p.y} full={full} active={openId === m.id} />;
-      })}
-    </>
+    <div className="absolute z-[13]" style={{ left: x, top: y }}>
+      <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed" style={{ width: big ? 62 : 54, height: big ? 62 : 54, borderColor: col + "70", background: col + "14" }} />
+      <button type="button" data-act="petit-mot-groupe" data-n={n} aria-label={`${n} · ${t("Petit mot")}`}
+        onPointerDown={(e) => e.stopPropagation()} onClick={() => flyTo(lat, lng, Math.min(14, zoom + 3))}
+        className={"absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-1 rounded-full border-2 bg-[#14141c]/95 px-2 font-display font-extrabold text-ink backdrop-blur " + (big ? "h-10 min-w-11 text-[15px]" : "h-9 min-w-10 text-[14px]")}
+        style={{ borderColor: col, boxShadow: hot ? "0 0 18px rgba(250,111,108,.5), 0 6px 18px rgba(0,0,0,.55)" : "0 6px 18px rgba(0,0,0,.55)" }}>
+        <svg viewBox="0 0 24 24" className="size-[15px] shrink-0" aria-hidden fill="none" stroke={col} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="5.5" width="18" height="13" rx="2.2" />
+          <path d="M3.5 7.6 12 13.4 20.5 7.6" />
+        </svg>
+        <span>{n}</span>
+        {hot && <span className="absolute -end-1 -top-1 size-3 rounded-full border-2 border-night bg-[#3EE08F]" />}
+      </button>
+    </div>
   );
 }
 
@@ -135,11 +184,11 @@ function Marker({ m, x, y, full, active }: { m: PetitMot; x: number; y: number; 
       {full ? (
         <button type="button" data-act="petit-mot" aria-label={`${m.pseudo} : ${m.body}`} onPointerDown={(e) => e.stopPropagation()} onClick={open}
           className="absolute bottom-1 block text-start" style={{ transform: `translateX(-50%) ${active ? "scale(1.06)" : ""}` }}>
-          <span className="block w-[150px] rounded-2xl border bg-[#14141c]/92 p-2 backdrop-blur"
+          <span className="block w-[160px] rounded-2xl border bg-[#14141c]/92 p-2 backdrop-blur"
             style={{ borderColor: hot ? "#FA6F6Caa" : "rgba(255,255,255,.14)", boxShadow: m.online || active ? "0 0 18px rgba(250,111,108,.45), 0 8px 24px rgba(0,0,0,.55)" : "0 8px 24px rgba(0,0,0,.55)" }}>
             <span className="flex items-start gap-1.5">
               <Face m={m} />
-              <span className={"line-clamp-2 text-[10.5px] leading-[1.25] font-semibold " + (hot ? "text-ink" : "text-ink/80")}>{m.body}</span>
+              <span className={"min-w-0 text-[10.5px] leading-[1.25] font-semibold break-words " + (hot ? "text-ink" : "text-ink/80")}>{m.body}</span>
             </span>
             <span className="mt-1 flex items-center justify-between gap-1 text-[9px]">
               <span className="truncate font-bold text-ink/70">{m.mine ? t("Mon petit mot") : m.pseudo}</span>
