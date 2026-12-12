@@ -14,7 +14,9 @@ export function adsHead(c: CityPayload | null | undefined) {
   return seoHead({
     title: `Petites annonces rencontre ${a(c.n)} (${c.dep.code}) : sorties et rencontres — hdar.`,
     desc: `Petites annonces de rencontres et de sorties ${a(c.n)} et autour (${c.dep.n}). Discret, gratuit, 18+ : poste la tienne pour 24 h, 3 jours ou 7 jours et réponds en message privé.`,
-    noindex: true,
+    // Pages publiques des 30 plus grandes villes : indexables (règle du 20/10, elles ne montrent aucun contenu d'annonce).
+    // Les autres communes gardent noindex, follow.
+    noindex: !c.top,
     path: `/petites-annonces/${c.s}`,
   });
 }
@@ -28,7 +30,7 @@ const FEATURES = [
   { icon: "🛡️", t: "Modéré", d: "Un bouton pour signaler, une équipe qui regarde, et les annonces signalées sont masquées." },
 ];
 
-export function AdsPage({ c, city, region }: { c: CityPayload | null; city: number; region: number }) {
+export function AdsPage({ c, city, region, top }: { c: CityPayload | null; city: number; region: number; top?: { s: string; n: string; d?: string }[] }) {
   const where = c ? a(c.n) : "près de chez toi";
   const faq = [
     { q: `Comment poster une petite annonce ${where} ?`, a: "Ouvre hdar.chat, confirme que tu as 18 ans et crée ton profil (un pseudo suffit). Dans Lieux, touche Petites annonces puis Poster : un titre, quelques mots, une catégorie, ta ville et la durée." },
@@ -66,6 +68,15 @@ export function AdsPage({ c, city, region }: { c: CityPayload | null; city: numb
             <ul className="mt-4 flex flex-wrap gap-2 text-sm">{c.nearby.map((n) => <li key={n.s}><a href={`/petites-annonces/${n.s}`} className="inline-flex rounded-full border border-line bg-white/[.03] px-3 py-1.5 hover:border-[#FA6F6C]">{n.n}</a></li>)}</ul>
             <p className="mt-4 text-sm">Et aussi : <a className="text-[#FA6F6C] underline" href={`/rencontre/${c.s}`}>rencontres et sorties {a(c.n)}</a>.</p>
           </section>
+        )}
+        {!c && top && top.length > 0 && (
+          // Maillage interne : liste visible des 30 plus grandes villes (pages publiques indexables), dans la zone qui défile.
+          <nav aria-label="Petites annonces par ville" className="seo-reveal mt-12">
+            <h2 className="font-display text-2xl font-bold">Petites annonces par ville</h2>
+            <ul className="mt-4 flex flex-wrap gap-2 text-sm">
+              {top.map((t) => <li key={t.s}><a href={"/petites-annonces/" + t.s} className="inline-flex rounded-full border border-line bg-white/[.03] px-3 py-1.5 hover:border-[#FA6F6C]">Petites annonces {t.n}{t.d ? " (" + t.d + ")" : ""}</a></li>)}
+            </ul>
+          </nav>
         )}
         <Faq items={faq} />
         <div className="seo-reveal my-12 text-center"><AdsCta label="Poster ou lire une annonce" /></div>

@@ -143,6 +143,13 @@ export function CityPage({ c, theme }: { c: CityPayload; theme: Theme }) {
           <CityChips list={nearbyList(c, local)} showKm />
           {!c.isHub && <p className="mt-4 text-sm">Grande ville la plus proche : <a className="text-[#FA6F6C] underline" href={`/rencontre/${c.hub.s}`}>rencontres à {c.hub.n}</a> ({c.hubKm} km).</p>}
           {c.top && <p className="mt-4 flex flex-wrap gap-2 text-sm">{theme !== null && <a className="underline" href={path(c, null)}>Rencontres {a(c.n)}</a>}{theme !== "tchat-gay" && <a className="underline" href={path(c, "tchat-gay")}>Tchat gay {c.n}</a>}{theme !== "sortir-ce-soir" && <a className="underline" href={path(c, "sortir-ce-soir")}>Sortir ce soir {a(c.n)}</a>}<a className="underline" href={`/rencontre/${c.s}/live-coquin`}>Live coquin {c.n}</a></p>}
+          {c.top && theme === null && (
+            <p className="mt-4 text-sm">
+              <a className="text-[#FA6F6C] underline" href={`/petites-annonces/${c.s}`}>Petites annonces rencontre {a(c.n)}</a>
+              {" · "}
+              <a className="underline" href="/petites-annonces">toutes les villes</a>
+            </p>
+          )}
         </section>
         <Faq items={faq} />
         <div className="seo-reveal my-12 text-center"><Cta label={`Voir qui est autour ${a(c.n)}`} /></div>
