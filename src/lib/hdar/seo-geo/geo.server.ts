@@ -74,10 +74,11 @@ export function allUrls() {
   const regs = Object.keys(D.regs).filter((k) => (regPop[k] || 0) >= REGION_MIN_POP).map((k) => D.regs[k].s);
   return {
     cities: D.cities.filter((c) => STRONG.has(c.s)).map((c) => `/rencontre/${c.s}`),
-    // Annonces par ville (≈400 mots, gabarit) et sous-pages thème (quasi-doublons de la page ville) : hors sitemap.
-    annonces: ["/petites-annonces"],
-    // Pages villes traduites (en, es, de, it, pt, ar) : les 300 plus grandes villes.
-    intl: D.cities.slice(0, 300).filter((c) => STRONG.has(c.s)).flatMap((c) => ["en", "es", "de", "it", "pt", "ar"].map((l) => `/${l}/city/${c.s}`)),
+    // Pages publiques des petites annonces (description + compteur, jamais le contenu) : hub + top 30 villes.
+    annonces: ["/petites-annonces", ...D.cities.slice(0, 30).map((c) => `/petites-annonces/${c.s}`)],
+    // Traductions /{lang}/city/{slug} des villes FR : retirées du sitemap (816 quasi-doublons qui noyaient les pages FR).
+    // Elles restent accessibles et liées par hreflang.
+    intl: [] as string[],
     themes: D.cities.slice(0, 30).map((c) => `/rencontre/${c.s}/live-coquin`),
     // Départements : restent indexables (maillage) mais hors sitemap.
     lists: ["/rencontre", ...regs.map((s) => `/rencontre/region/${s}`)],

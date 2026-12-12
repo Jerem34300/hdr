@@ -5,11 +5,13 @@ import { CamLinks } from "./seo-cam";
 import { CityChips, Crumbs, Faq, Feature, Hero, Ld, SeoShell, pick, seoHead } from "./seo-pages";
 
 const a = (n: string) => (n.startsWith("Le ") ? `au ${n.slice(3)}` : n.startsWith("Les ") ? `aux ${n.slice(4)}` : `à ${n}`);
+/** Homonymes (slug terminé par le n° de département, ex. saint-denis-93 / saint-denis-974) : on ajoute le département. */
+const cityLabel = (c: CityPayload) => (c.s.endsWith(`-${c.dep.code}`) ? `${c.n} (${c.dep.code})` : c.n);
 const path = (c?: CityPayload | null) => (c ? `/rencontre/${c.s}/live-coquin` : "/live-coquin");
 
 export function coquinHead(c?: CityPayload | null) {
   return seoHead({
-    title: c ? `Live coquin ${a(c.n)} : flirter en vidéo, en direct — hdar.` : "Live coquin : flirter en vidéo entre adultes, en direct — hdar.",
+    title: c ? `Live coquin ${a(cityLabel(c))} : flirter en vidéo, en direct — hdar.` : "Live coquin : flirter en vidéo entre adultes, en direct — hdar.",
     desc: c ? `Envie de flirter ${a(c.n)} ? Lance un Live et discute en vidéo avec des inconnus, en direct. Entre adultes, consentement et respect, discret, gratuit, 18+.` : "Flirte en vidéo avec des inconnus, en direct : face-à-face au hasard ou diffusion à plusieurs. Entre adultes, consentement et respect, discret, gratuit, 18+.",
     path: path(c), og: "/og-live-coquin.jpg",
   });
